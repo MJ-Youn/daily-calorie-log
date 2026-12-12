@@ -9,7 +9,7 @@ import { StatsChart } from '../components/StatsChart';
 import { AdminDashboard } from '../components/AdminDashboard';
 import { StatsTable } from '../components/StatsTable';
 import { DynamicIcon } from '../components/DynamicIcon';
-import { Send, Utensils, Activity, LogOut, CheckCircle, BarChart3, List, ShieldAlert, Sun, Moon, Trash2, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Send, Utensils, Activity, LogOut, CheckCircle, BarChart3, List, ShieldAlert, Sun, Moon, Trash2, Pencil, Check, Clock, Plus, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface Log {
     id: number;
@@ -20,6 +20,15 @@ interface Log {
     created_at: string;
     recorded_date: string;
     category?: string;
+}
+
+interface FrequentItem {
+    type: 'FOOD' | 'EXERCISE';
+    content: string;
+    calories: number;
+    protein: number;
+    category: string | null;
+    use_count: number;
 }
 
 interface StatData {
@@ -69,6 +78,15 @@ export const DashboardPage: React.FC = () => {
     const [statsRange, setStatsRange] = useState<'7' | '30' | 'ALL'>('7');
     const [selectedDate, setSelectedDate] = useState(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
     const bulkInputRef = React.useRef<HTMLTextAreaElement>(null);
+
+    // 자주 먹는 메뉴 원클릭 입력 상태
+    const [frequentItems, setFrequentItems] = useState<FrequentItem[]>([]);
+    const [frequentSavingKey, setFrequentSavingKey] = useState<string | null>(null);
+
+    // 기록 인라인 수정 상태
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [editForm, setEditForm] = useState({ content: '', calories: '', protein: '', category: 'OTHER' });
+    const [isUpdating, setIsUpdating] = useState(false);
 
     // Derived state to check if we have any input
     const hasAnyInput =
@@ -142,9 +160,37 @@ export const DashboardPage: React.FC = () => {
         }
     }, [selectedDate, fetchStats, protectedFetch]);
 
+    const fetchFrequent = React.useCallback(async () => {
+        try {
+            const res = await protectedFetch('/api/logs/frequent');
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                console.error('[Dashboard] Failed to fetch frequent logs:', res.status, res.statusText, errData);
+                return;
+            }
+            const data = await res.json();
+            if (Array.isArray(data.items)) {
+                setFrequentItems(data.items);
+            }
+        } catch (error) {
+            if ((error as Error).message !== 'VERIFICATION_REQUIRED') {
+                console.error('[Dashboard] Error fetching frequent logs:', error);
+            }
+        }
+    }, [protectedFetch]);
+
     useEffect(() => {
         fetchLogs();
     }, [fetchLogs]);
+
+    useEffect(() => {
+        fetchFrequent();
+    }, [fetchFrequent]);
+
+    // 날짜를 바꾸면 다른 날짜의 기록이 남아 있지 않도록 수정 모드를 닫습니다.
+    useEffect(() => {
+        setEditingId(null);
+    }, [selectedDate]);
 
     useEffect(() => {
         if (viewMode === 'STATS') {
@@ -305,6 +351,109 @@ export const DashboardPage: React.FC = () => {
              if ((error as Error).message !== 'VERIFICATION_REQUIRED') {
                  console.error('[Dashboard] Delete failed:', error);
              }
+        }
+    };
+
+    const startEdit = (log: Log) => {
+        setEditingId(log.id);
+        setEditForm({
+            content: log.content,
+            // 운동은 음수로 저장되므로 편집 화면에서는 절대값으로 보여주고, 저장할 때 부호를 다시 붙입니다.
+            calories: String(Math.abs(log.calories)),
+            protein: String(log.protein ?? 0),
+            category: log.category || 'OTHER',
+        });
+    };
+
+    const cancelEdit = () => {
+        setEditingId(null);
+    };
+
+    const handleUpdate = async (log: Log) => {
+        const content = editForm.content.trim();
+        if (!content) {
+            alert('항목명을 입력해주세요.');
+            return;
+        }
+
+        const caloriesInput = Number(editForm.calories);
+        if (editForm.calories.trim() === '' || !Number.isFinite(caloriesInput)) {
+            alert('칼로리를 숫자로 입력해주세요.');
+            return;
+        }
+
+        const proteinInput = editForm.protein.trim() === '' ? 0 : Number(editForm.protein);
+        if (!Number.isFinite(proteinInput) || proteinInput < 0) {
+            alert('단백질을 0 이상의 숫자로 입력해주세요.');
+            return;
+        }
+
+        // 기존 저장 규칙 유지: FOOD는 양수, EXERCISE는 음수
+        const calories = log.type === 'EXERCISE' ? -Math.abs(caloriesInput) : Math.abs(caloriesInput);
+
+        setIsUpdating(true);
+        try {
+            const res = await protectedFetch('/api/logs/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: log.id,
+                    content,
+                    calories,
+                    protein: proteinInput,
+                    category: editForm.category || null,
+                }),
+            });
+
+            if (res.ok) {
+                setEditingId(null);
+                await fetchLogs();
+                await fetchFrequent();
+            } else {
+                alert('수정 실패');
+            }
+        } catch (error) {
+            if ((error as Error).message !== 'VERIFICATION_REQUIRED') {
+                console.error('[Dashboard] Update failed:', error);
+            }
+        } finally {
+            setIsUpdating(false);
+        }
+    };
+
+    const frequentKey = (item: FrequentItem) => `${item.type}|${item.content}|${item.calories}`;
+
+    const handleFrequentClick = async (item: FrequentItem) => {
+        // 저장 중에는 다른 칩을 포함해 중복 클릭을 막습니다.
+        if (frequentSavingKey !== null) return;
+        setFrequentSavingKey(frequentKey(item));
+
+        try {
+            const res = await protectedFetch('/api/logs/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    type: item.type,
+                    content: item.content,
+                    calories: item.calories,
+                    protein: item.protein ?? 0,
+                    category: item.category ?? null,
+                    recorded_date: selectedDate,
+                }),
+            });
+
+            if (res.ok) {
+                await fetchLogs();
+                await fetchFrequent();
+            } else {
+                alert('기록 추가 실패');
+            }
+        } catch (error) {
+            if ((error as Error).message !== 'VERIFICATION_REQUIRED') {
+                console.error('[Dashboard] Frequent log create failed:', error);
+            }
+        } finally {
+            setFrequentSavingKey(null);
         }
     };
 
@@ -528,6 +677,41 @@ export const DashboardPage: React.FC = () => {
 
                 {viewMode !== 'ADMIN' && inputsViewMode && (
                     <div className="space-y-6">
+                        {/* Frequent Menu Chips */}
+                        {frequentItems.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 animate-in fade-in duration-200">
+                                <span className="flex items-center gap-1 text-[11px] font-bold text-gray-500 dark:text-slate-400 mr-1">
+                                    <Clock className="w-3.5 h-3.5" /> 자주 먹는 메뉴
+                                </span>
+                                {frequentItems.map((item) => {
+                                    const key = frequentKey(item);
+                                    const isChipSaving = frequentSavingKey === key;
+                                    return (
+                                        <button
+                                            key={key}
+                                            onClick={() => handleFrequentClick(item)}
+                                            disabled={frequentSavingKey !== null}
+                                            className={cn(
+                                                'flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium border transition-all disabled:opacity-50 disabled:cursor-not-allowed',
+                                                item.type === 'FOOD'
+                                                    ? 'bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800/50 text-orange-700 dark:text-orange-300 hover:border-orange-400'
+                                                    : 'bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800/50 text-purple-700 dark:text-purple-300 hover:border-purple-400',
+                                            )}
+                                            title={`${item.content} · ${Math.abs(item.calories)} kcal · ${item.use_count}회 기록`}
+                                        >
+                                            {isChipSaving ? (
+                                                <span className="animate-spin rounded-full h-3 w-3 border-b-2 border-current" />
+                                            ) : (
+                                                <Plus className="w-3 h-3" />
+                                            )}
+                                            <span className="truncate max-w-[8rem]">{item.content}</span>
+                                            <span className="text-[10px] opacity-70">{Math.abs(item.calories)}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
                         {/* Input Mode Toggle */}
                         <div className="flex justify-center mb-2">
                             <div className="bg-gray-100 dark:bg-slate-900 p-1 flex text-sm font-medium border border-gray-200 dark:border-slate-800">
@@ -816,45 +1000,130 @@ export const DashboardPage: React.FC = () => {
 
                                     {items.length > 0 ? (
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                            {items.map((log) => (
-                                                <div
-                                                    key={log.id}
-                                                    className="group bg-white dark:bg-slate-900/50 p-3 border border-gray-200 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-primary/50 dark:hover:border-primary/50 transition-all"
-                                                >
-                                                    <div className="flex items-center gap-3 overflow-hidden">
-                                                        <div
-                                                            className={cn(
-                                                                'w-9 h-9 flex items-center justify-center shrink-0 border border-gray-100 dark:border-slate-800',
-                                                                log.type === 'FOOD' ? 'bg-orange-50 dark:bg-orange-900/20 text-orange-500 dark:text-orange-400' : 'bg-purple-50 dark:bg-purple-900/20 text-purple-500 dark:text-purple-400',
-                                                            )}
-                                                        >
-                                                            <DynamicIcon
-                                                                type={log.type}
-                                                                content={log.content}
-                                                                className="w-4 h-4"
-                                                            />
+                                            {items.map((log) =>
+                                                editingId === log.id ? (
+                                                    <div
+                                                        key={log.id}
+                                                        className="md:col-span-2 bg-white dark:bg-slate-900/50 p-3 border border-primary/60 dark:border-primary/60 shadow-sm space-y-2 animate-in fade-in duration-200"
+                                                    >
+                                                        <div className="flex items-center gap-2 text-xs font-bold text-gray-700 dark:text-slate-200">
+                                                            <Pencil className="w-3.5 h-3.5 text-primary" /> 기록 수정
+                                                            <span className="text-[10px] font-medium text-gray-400 dark:text-slate-500">{log.type === 'FOOD' ? '음식' : '운동'}</span>
                                                         </div>
-                                                        <div className="min-w-0">
-                                                            <p className="font-bold text-sm text-gray-900 dark:text-slate-100 truncate">{log.content}</p>
-                                                            <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-slate-400 font-medium">
-                                                                <span className={cn(log.type === 'FOOD' ? 'text-orange-600 dark:text-orange-400' : 'text-purple-600 dark:text-purple-400')}>{log.calories} Kcal</span>
-                                                                <span className="w-px h-2 bg-gray-300 dark:bg-slate-700" />
-                                                                <span>{log.protein}g 단백질</span>
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <div className="col-span-2 space-y-0.5">
+                                                                <label className="text-[10px] font-medium text-gray-500 dark:text-slate-400 ml-1">항목명</label>
+                                                                <input
+                                                                    type="text"
+                                                                    value={editForm.content}
+                                                                    onChange={(e) => setEditForm((prev) => ({ ...prev, content: e.target.value }))}
+                                                                    className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 focus:ring-0 focus:border-primary text-sm dark:text-white"
+                                                                />
+                                                            </div>
+                                                            <div className="space-y-0.5">
+                                                                <label className="text-[10px] font-medium text-gray-500 dark:text-slate-400 ml-1">칼로리 (kcal)</label>
+                                                                <input
+                                                                    type="number"
+                                                                    inputMode="numeric"
+                                                                    value={editForm.calories}
+                                                                    onChange={(e) => setEditForm((prev) => ({ ...prev, calories: e.target.value }))}
+                                                                    className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 focus:ring-0 focus:border-primary text-sm dark:text-white"
+                                                                />
+                                                            </div>
+                                                            <div className="space-y-0.5">
+                                                                <label className="text-[10px] font-medium text-gray-500 dark:text-slate-400 ml-1">단백질 (g)</label>
+                                                                <input
+                                                                    type="number"
+                                                                    inputMode="decimal"
+                                                                    value={editForm.protein}
+                                                                    onChange={(e) => setEditForm((prev) => ({ ...prev, protein: e.target.value }))}
+                                                                    className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 focus:ring-0 focus:border-primary text-sm dark:text-white"
+                                                                />
+                                                            </div>
+                                                            <div className="col-span-2 space-y-0.5">
+                                                                <label className="text-[10px] font-medium text-gray-500 dark:text-slate-400 ml-1">구분</label>
+                                                                <select
+                                                                    value={editForm.category}
+                                                                    onChange={(e) => setEditForm((prev) => ({ ...prev, category: e.target.value }))}
+                                                                    className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 focus:ring-0 focus:border-primary text-sm dark:text-white cursor-pointer"
+                                                                >
+                                                                    {CATEGORY_OPTIONS.map((opt) => (
+                                                                        <option
+                                                                            key={opt.value}
+                                                                            value={opt.value}
+                                                                        >
+                                                                            {opt.label}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
                                                             </div>
                                                         </div>
+                                                        {log.type === 'EXERCISE' && (
+                                                            <p className="text-[10px] text-gray-400 dark:text-slate-500 ml-1">운동 기록은 입력한 칼로리에 -를 붙여 저장됩니다.</p>
+                                                        )}
+                                                        <div className="flex justify-end gap-2 pt-0.5">
+                                                            <button
+                                                                onClick={cancelEdit}
+                                                                className="px-3 py-1.5 text-xs font-bold border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
+                                                            >
+                                                                취소
+                                                            </button>
+                                                            <button
+                                                                onClick={() => handleUpdate(log)}
+                                                                disabled={isUpdating}
+                                                                className="px-3 py-1.5 text-xs font-bold bg-primary text-white hover:opacity-90 disabled:opacity-50 flex items-center gap-1 transition-opacity"
+                                                            >
+                                                                <Check className="w-3.5 h-3.5" /> {isUpdating ? '저장 중...' : '저장'}
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                    <div className="flex items-center gap-2 shrink-0">
-                                                        <span className="text-[10px] text-gray-400 dark:text-slate-500 font-mono">{formatTime(log.created_at)}</span>
-                                                        <button
-                                                            onClick={() => handleDelete(log.id)}
-                                                            className="p-1.5 text-gray-300 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100"
-                                                            title="삭제"
-                                                        >
-                                                            <Trash2 className="w-3.5 h-3.5" />
-                                                        </button>
+                                                ) : (
+                                                    <div
+                                                        key={log.id}
+                                                        className="group bg-white dark:bg-slate-900/50 p-3 border border-gray-200 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-primary/50 dark:hover:border-primary/50 transition-all"
+                                                    >
+                                                        <div className="flex items-center gap-3 overflow-hidden">
+                                                            <div
+                                                                className={cn(
+                                                                    'w-9 h-9 flex items-center justify-center shrink-0 border border-gray-100 dark:border-slate-800',
+                                                                    log.type === 'FOOD' ? 'bg-orange-50 dark:bg-orange-900/20 text-orange-500 dark:text-orange-400' : 'bg-purple-50 dark:bg-purple-900/20 text-purple-500 dark:text-purple-400',
+                                                                )}
+                                                            >
+                                                                <DynamicIcon
+                                                                    type={log.type}
+                                                                    content={log.content}
+                                                                    className="w-4 h-4"
+                                                                />
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="font-bold text-sm text-gray-900 dark:text-slate-100 truncate">{log.content}</p>
+                                                                <div className="flex items-center gap-2 text-[11px] text-gray-500 dark:text-slate-400 font-medium">
+                                                                    <span className={cn(log.type === 'FOOD' ? 'text-orange-600 dark:text-orange-400' : 'text-purple-600 dark:text-purple-400')}>{log.calories} Kcal</span>
+                                                                    <span className="w-px h-2 bg-gray-300 dark:bg-slate-700" />
+                                                                    <span>{log.protein}g 단백질</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex items-center gap-2 shrink-0">
+                                                            <span className="text-[10px] text-gray-400 dark:text-slate-500 font-mono">{formatTime(log.created_at)}</span>
+                                                            <button
+                                                                onClick={() => startEdit(log)}
+                                                                className="p-1.5 text-gray-300 hover:text-primary transition-colors opacity-0 group-hover:opacity-100"
+                                                                title="수정"
+                                                            >
+                                                                <Pencil className="w-3.5 h-3.5" />
+                                                            </button>
+                                                            <button
+                                                                onClick={() => handleDelete(log.id)}
+                                                                className="p-1.5 text-gray-300 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100"
+                                                                title="삭제"
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ))}
+                                                ),
+                                            )}
                                         </div>
                                     ) : (
                                         <div className="py-5 bg-gray-50/50 dark:bg-slate-900/20 border border-dashed border-gray-200 dark:border-slate-800/50 flex items-center justify-center text-gray-400 dark:text-slate-600 text-[11px]">
