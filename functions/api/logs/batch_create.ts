@@ -19,6 +19,7 @@ interface LogItem {
     calories: number;
     protein?: number;
     category?: string | null;
+    image_key?: string | null;
 }
 
 interface BatchCreateRequest {
@@ -30,9 +31,10 @@ interface BatchCreateRequest {
  * Validates the batch create input.
  *
  * @param body Parsed request body
+ * @param userId 현재 로그인한 사용자 ID (image_key 접두사 검증용)
  * @returns { { error: string } | { data: BatchCreateRequest } } Validation result
  */
-const validateBatchCreateInput = (body: any): { error: string } | { data: BatchCreateRequest } => {
+const validateBatchCreateInput = (body: any, userId: string): { error: string } | { data: BatchCreateRequest } => {
     const { items, recorded_date } = body;
 
     // 1. Validate recorded_date
@@ -70,6 +72,19 @@ const validateBatchCreateInput = (body: any): { error: string } | { data: BatchC
         if (item.category !== undefined && item.category !== null && typeof item.category !== 'string') {
             return { error: 'Invalid item category: must be a string' };
         }
+
+        if (item.image_key !== undefined && item.image_key !== null) {
+            if (
+                typeof item.image_key !== 'string' ||
+                !item.image_key.startsWith(`users/${userId}/`) ||
+                item.image_key.includes('..') ||
+                item.image_key.includes('//') ||
+                item.image_key.includes('\\') ||
+                item.image_key.length > 300
+            ) {
+                return { error: 'Invalid item image_key: must belong to the current user' };
+            }
+        }
     }
 
     return { data: body as BatchCreateRequest };
@@ -90,7 +105,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
     const user = await getSession(request, env);
     if (!user) return new Response('Unauthorized', { status: 401 });
 
-    const userId = user.sub;
+    const userId = String(user.sub);
 
     // 2. Parse Body
     let body;
@@ -104,7 +119,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
     }
 
     // 3. Validation
-    const validationResult = validateBatchCreateInput(body);
+    const validationResult = validateBatchCreateInput(body, userId);
     if ('error' in validationResult) {
         return new Response(JSON.stringify({ error: validationResult.error }), {
             status: 400,
@@ -116,7 +131,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
 
     try {
         // 4. Prepare Batch Insert
-        const insertStmt = env.DB.prepare('INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date, category) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        const insertStmt = env.DB.prepare('INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date, category, image_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
         const statements = items.map((item) => {
             return insertStmt.bind(
                 userId,
@@ -126,6 +141,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
                 item.protein || 0,
                 recorded_date,
                 item.category || null,
+                item.image_key || null,
             );
         });
 

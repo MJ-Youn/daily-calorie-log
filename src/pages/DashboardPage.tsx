@@ -9,7 +9,7 @@ import { StatsChart } from '../components/StatsChart';
 import { AdminDashboard } from '../components/AdminDashboard';
 import { StatsTable } from '../components/StatsTable';
 import { DynamicIcon } from '../components/DynamicIcon';
-import { Send, Utensils, Activity, LogOut, CheckCircle, BarChart3, List, ShieldAlert, Sun, Moon, Trash2, Pencil, Check, Clock, Plus, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Send, Utensils, Activity, LogOut, CheckCircle, BarChart3, List, ShieldAlert, Sun, Moon, Trash2, Pencil, Check, Clock, Plus, Calendar, ChevronLeft, ChevronRight, ImagePlus, X } from 'lucide-react';
 
 interface Log {
     id: number;
@@ -20,6 +20,7 @@ interface Log {
     created_at: string;
     recorded_date: string;
     category?: string;
+    image_key?: string | null;
 }
 
 interface FrequentItem {
@@ -46,6 +47,60 @@ interface AnalyzedItem {
     protein: number;
     category?: string;
 }
+
+interface AttachedPhoto {
+    base64: string;
+    mimeType: string;
+    dataUrl: string;
+}
+
+/**
+ * 선택한 사진을 브라우저 canvas로 최대 maxSize 픽셀, 지정한 JPEG 품질로 리사이징합니다.
+ * 업로드·전송 용량을 줄이고 EXIF 회전 문제를 피하기 위해 항상 JPEG로 다시 그립니다.
+ *
+ * @param file 사용자가 선택한 이미지 파일
+ * @param maxSize 가로·세로 중 긴 변의 최대 픽셀
+ * @param quality JPEG 압축 품질 (0~1)
+ * @returns data URL 접두사가 없는 base64 문자열
+ */
+const resizeImageToBase64 = (file: File, maxSize: number, quality: number): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+
+        image.onload = () => {
+            try {
+                const scale = Math.min(1, maxSize / Math.max(image.width, image.height));
+                const width = Math.max(1, Math.round(image.width * scale));
+                const height = Math.max(1, Math.round(image.height * scale));
+
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    throw new Error('Canvas is not available');
+                }
+                ctx.drawImage(image, 0, 0, width, height);
+
+                const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                resolve(dataUrl.replace(/^data:image\/jpeg;base64,/, ''));
+            } catch (error) {
+                reject(error);
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
+        };
+
+        image.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Failed to load image'));
+        };
+
+        image.src = objectUrl;
+    });
+};
 
 /**
  * 메인 대시보드 페이지 컴포넌트입니다.
@@ -79,6 +134,14 @@ export const DashboardPage: React.FC = () => {
     const [selectedDate, setSelectedDate] = useState(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
     const bulkInputRef = React.useRef<HTMLTextAreaElement>(null);
 
+    // 음식 사진 첨부 상태 (간편 입력)
+    const [photo, setPhoto] = useState<AttachedPhoto | null>(null);
+    const [isPhotoProcessing, setIsPhotoProcessing] = useState(false);
+    const photoInputRef = React.useRef<HTMLInputElement>(null);
+
+    // 기록 사진 크게 보기(라이트박스)
+    const [lightboxLog, setLightboxLog] = useState<Log | null>(null);
+
     // 자주 먹는 메뉴 원클릭 입력 상태
     const [frequentItems, setFrequentItems] = useState<FrequentItem[]>([]);
     const [frequentSavingKey, setFrequentSavingKey] = useState<string | null>(null);
@@ -88,13 +151,14 @@ export const DashboardPage: React.FC = () => {
     const [editForm, setEditForm] = useState({ content: '', calories: '', protein: '', category: 'OTHER' });
     const [isUpdating, setIsUpdating] = useState(false);
 
-    // Derived state to check if we have any input
+    // Derived state to check if we have any input (텍스트 또는 첨부 사진)
     const hasAnyInput =
-        inputMode === 'BULK'
+        photo !== null ||
+        (inputMode === 'BULK'
             ? inputs.bulk.trim() !== ''
             : Object.entries(inputs).some(([k, v]) => {
                   return k !== 'bulk' && v.trim() !== '';
-              });
+              }));
 
     // Use a simple boolean to control visibility if needed, but viewMode 'LOG' is primary.
     const inputsViewMode = viewMode === 'LOG';
@@ -187,9 +251,10 @@ export const DashboardPage: React.FC = () => {
         fetchFrequent();
     }, [fetchFrequent]);
 
-    // 날짜를 바꾸면 다른 날짜의 기록이 남아 있지 않도록 수정 모드를 닫습니다.
+    // 날짜를 바꾸면 다른 날짜의 기록이 남아 있지 않도록 수정 모드와 사진 확대 보기를 닫습니다.
     useEffect(() => {
         setEditingId(null);
+        setLightboxLog(null);
     }, [selectedDate]);
 
     useEffect(() => {
@@ -210,6 +275,39 @@ export const DashboardPage: React.FC = () => {
             const d = new Date(selectedDate);
             d.setDate(d.getDate() + 1);
             setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(d));
+        }
+    };
+
+    const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        // 같은 파일을 다시 선택해도 change 이벤트가 발생하도록 초기화합니다.
+        e.target.value = '';
+        if (!file) return;
+
+        if (!file.type.startsWith('image/')) {
+            alert('이미지 파일만 첨부할 수 있습니다.');
+            return;
+        }
+
+        setIsPhotoProcessing(true);
+        try {
+            const base64 = await resizeImageToBase64(file, 1024, 0.82);
+            setPhoto({
+                base64,
+                mimeType: 'image/jpeg',
+                dataUrl: `data:image/jpeg;base64,${base64}`,
+            });
+        } catch {
+            alert('사진을 불러오지 못했습니다. 다른 사진으로 다시 시도해 주세요.');
+        } finally {
+            setIsPhotoProcessing(false);
+        }
+    };
+
+    const removePhoto = () => {
+        setPhoto(null);
+        if (photoInputRef.current) {
+            photoInputRef.current.value = '';
         }
     };
 
@@ -238,10 +336,20 @@ export const DashboardPage: React.FC = () => {
         }
 
         try {
+            // 텍스트와 사진을 함께 보낼 수 있습니다. (둘 다 없으면 서버가 400)
+            const analyzePayload: { text?: string; imageBase64?: string; imageMimeType?: string } = {};
+            if (fullText.trim() !== '') {
+                analyzePayload.text = fullText;
+            }
+            if (photo) {
+                analyzePayload.imageBase64 = photo.base64;
+                analyzePayload.imageMimeType = photo.mimeType;
+            }
+
             const res = await protectedFetch('/api/analyze', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: fullText }),
+                body: JSON.stringify(analyzePayload),
             });
 
             const data = await res.json();
@@ -283,20 +391,47 @@ export const DashboardPage: React.FC = () => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
                 setAnalyzedData(null);
+                setLightboxLog(null);
             }
         };
-        if (analyzedData) {
+        if (analyzedData || lightboxLog) {
             window.addEventListener('keydown', handleKeyDown);
         }
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [analyzedData]);
+    }, [analyzedData, lightboxLog]);
 
     const handleSave = async () => {
         if (!analyzedData || !analyzedData.items || analyzedData.items.length === 0) return;
         setIsSaving(true);
         try {
+            // 1. 첨부 사진이 있으면 먼저 R2에 업로드해 image_key를 발급받습니다.
+            //    저장 위치: users/{userId}/{recorded_date}/{category}/{uuid}.jpg
+            let imageKey: string | null = null;
+            if (photo) {
+                const uploadRes = await protectedFetch('/api/images/upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        imageBase64: photo.base64,
+                        mimeType: photo.mimeType,
+                        recorded_date: selectedDate,
+                        category: analyzedData.items[0]?.category || 'OTHER',
+                    }),
+                });
+
+                if (!uploadRes.ok) {
+                    const uploadError = await uploadRes.json().catch(() => ({}));
+                    alert('사진 업로드 실패: ' + (uploadError.error || `HTTP ${uploadRes.status}`));
+                    return;
+                }
+
+                const uploadData = await uploadRes.json();
+                imageKey = typeof uploadData.key === 'string' ? uploadData.key : null;
+            }
+
+            // 2. 분석된 각 항목에 같은 사진 키를 붙여 저장합니다.
             const payload = {
-                items: analyzedData.items,
+                items: analyzedData.items.map((item) => ({ ...item, image_key: imageKey })),
                 recorded_date: selectedDate,
             };
 
@@ -320,6 +455,7 @@ export const DashboardPage: React.FC = () => {
                 if (bulkInputRef.current) {
                     bulkInputRef.current.style.height = 'auto';
                 }
+                removePhoto();
                 setAnalyzedData(null);
                 fetchLogs();
             }
@@ -739,7 +875,7 @@ export const DashboardPage: React.FC = () => {
                         {inputMode === 'BULK' ? (
                             <Card className="border-gray-200 dark:border-gray-800 shadow-none p-0 overflow-hidden dark:bg-gray-900">
                                 <div className="p-4 bg-gray-50 dark:bg-gray-800 border-b border-gray-100 dark:border-gray-800 text-sm text-gray-600 dark:text-gray-400">
-                                    💡 하루 동안 먹은 음식과 운동을 자유롭게 적어주세요. AI가 알아서 분류해줍니다.
+                                    💡 하루 동안 먹은 음식과 운동을 자유롭게 적어주세요. AI가 알아서 분류해줍니다. 사진을 첨부하면 사진 속 음식도 분석합니다.
                                 </div>
                                 <div className="p-4">
                                     <textarea
@@ -755,6 +891,47 @@ export const DashboardPage: React.FC = () => {
                                         placeholder={`아침: 사과 1개, 계란 2개\n점심: 김치찌개\n저녁 운동: 런닝 30분\n...`}
                                         className="w-full min-h-[3.5rem] resize-none border-none focus:ring-0 bg-transparent text-sm placeholder:text-gray-400 dark:text-white dark:placeholder:text-gray-600 overflow-hidden"
                                     />
+
+                                    {/* 사진 첨부: 브라우저에서 1024px·JPEG 0.82로 줄여 미리보기로 보관 */}
+                                    <div className="mt-2 flex items-center gap-2">
+                                        <input
+                                            ref={photoInputRef}
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={handlePhotoSelect}
+                                            className="hidden"
+                                        />
+                                        {photo && (
+                                            <div className="flex items-center gap-2 border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 p-1">
+                                                <img
+                                                    src={photo.dataUrl}
+                                                    alt="첨부한 음식 사진"
+                                                    className="w-14 h-14 object-cover"
+                                                />
+                                                <button
+                                                    onClick={removePhoto}
+                                                    className="p-1 text-gray-400 hover:text-red-500 transition-colors"
+                                                    title="사진 제거"
+                                                >
+                                                    <X className="w-4 h-4" />
+                                                </button>
+                                            </div>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => photoInputRef.current?.click()}
+                                            disabled={isPhotoProcessing}
+                                            className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-primary hover:text-primary disabled:opacity-50 transition-colors"
+                                            title="음식 사진 첨부 (AI가 사진을 분석합니다)"
+                                        >
+                                            {isPhotoProcessing ? (
+                                                <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-current" />
+                                            ) : (
+                                                <ImagePlus className="w-4 h-4" />
+                                            )}
+                                            {photo ? '사진 변경' : '사진 첨부'}
+                                        </button>
+                                    </div>
                                 </div>
                                 <div className="p-3 bg-gray-50 dark:bg-gray-800/50 flex justify-end">
                                     <Button
@@ -943,6 +1120,38 @@ export const DashboardPage: React.FC = () => {
                     </div>
                 )}
 
+                {/* 기록 사진 라이트박스 */}
+                {lightboxLog && lightboxLog.image_key && (
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+                        onClick={() => setLightboxLog(null)}
+                    >
+                        <div
+                            className="relative w-full max-w-2xl flex flex-col items-center"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <img
+                                src={`/api/images/view?key=${encodeURIComponent(lightboxLog.image_key)}`}
+                                alt={lightboxLog.content}
+                                className="max-h-[75vh] w-auto max-w-full object-contain bg-black"
+                            />
+                            <div className="mt-3 text-center text-white">
+                                <p className="font-bold">{lightboxLog.content}</p>
+                                <p className="text-xs text-gray-300 mt-1">
+                                    {lightboxLog.recorded_date} · {formatTime(lightboxLog.created_at)} · {lightboxLog.calories} Kcal · {lightboxLog.protein}g 단백질
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => setLightboxLog(null)}
+                                className="absolute -top-2 -right-2 p-2 bg-white text-gray-900 hover:bg-gray-200 transition-colors"
+                                title="닫기"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {/* Content Area */}
                 {viewMode === 'ADMIN' ? (
                     <AdminDashboard />
@@ -1083,6 +1292,20 @@ export const DashboardPage: React.FC = () => {
                                                         className="group bg-white dark:bg-slate-900/50 p-3 border border-gray-200 dark:border-slate-800 shadow-sm flex items-center justify-between hover:border-primary/50 dark:hover:border-primary/50 transition-all"
                                                     >
                                                         <div className="flex items-center gap-3 overflow-hidden">
+                                                            {log.image_key && (
+                                                                <button
+                                                                    onClick={() => setLightboxLog(log)}
+                                                                    className="shrink-0 overflow-hidden border border-gray-100 dark:border-slate-800 hover:border-primary/60 transition-colors"
+                                                                    title="사진 크게 보기"
+                                                                >
+                                                                    <img
+                                                                        src={`/api/images/view?key=${encodeURIComponent(log.image_key)}`}
+                                                                        alt={log.content}
+                                                                        loading="lazy"
+                                                                        className="w-10 h-10 object-cover"
+                                                                    />
+                                                                </button>
+                                                            )}
                                                             <div
                                                                 className={cn(
                                                                     'w-9 h-9 flex items-center justify-center shrink-0 border border-gray-100 dark:border-slate-800',

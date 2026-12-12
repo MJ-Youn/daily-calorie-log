@@ -8,3 +8,8 @@ compatibility_date = "2024-11-01"
 binding = "DB"
 database_name = "daily-calorie-db"
 database_id = "764b12ff-b731-4366-b46b-1da615b5e78b"
+
+# R2 Bucket Binding (음식 사진 저장)
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "daily-calorie-images"

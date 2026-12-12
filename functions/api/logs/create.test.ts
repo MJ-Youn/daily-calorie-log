@@ -53,9 +53,9 @@ describe("create", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, id: 10 });
     expect(mockPrepare).toHaveBeenCalledWith(
-      "INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date, category) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date, category, image_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
-    expect(mockBind).toHaveBeenCalledWith("1", "FOOD", "계란 2개", 140, 12, "2026-12-12", "BREAKFAST");
+    expect(mockBind).toHaveBeenCalledWith("1", "FOOD", "계란 2개", 140, 12, "2026-12-12", "BREAKFAST", null);
   });
 
   test("should keep working without category (backward compatible)", async () => {
@@ -72,7 +72,7 @@ describe("create", () => {
     } as any);
 
     expect(response.status).toBe(200);
-    expect(mockBind).toHaveBeenCalledWith("1", "FOOD", "사과", 95, 0, "2026-12-12", null);
+    expect(mockBind).toHaveBeenCalledWith("1", "FOOD", "사과", 95, 0, "2026-12-12", null, null);
   });
 
   test("should return 400 for invalid category type", async () => {
@@ -90,5 +90,49 @@ describe("create", () => {
     } as any);
 
     expect(response.status).toBe(400);
+  });
+
+  test("should store image_key in the user's own folder", async () => {
+    (getSession as any).mockResolvedValue(user);
+
+    const imageKey = "users/1/2026-12-12/lunch/8f0c1b7e-1111-2222-3333-444455556666.jpg";
+    const response = await onRequestPost({
+      request: post({
+        type: "FOOD",
+        content: "김치찌개",
+        calories: 420,
+        recorded_date: "2026-12-12",
+        image_key: imageKey,
+      }),
+      env,
+    } as any);
+
+    expect(response.status).toBe(200);
+    expect(mockBind).toHaveBeenCalledWith("1", "FOOD", "김치찌개", 420, 0, "2026-12-12", null, imageKey);
+  });
+
+  test("should reject image_key from another user or with path traversal", async () => {
+    (getSession as any).mockResolvedValue(user);
+
+    const invalidKeys = [
+      "users/2/2026-12-12/lunch/8f0c1b7e.jpg",
+      "users/1/../2/2026-12-12/lunch/8f0c1b7e.jpg",
+      "users/1/2026-12-12//lunch/8f0c1b7e.jpg",
+    ];
+
+    for (const image_key of invalidKeys) {
+      const response = await onRequestPost({
+        request: post({
+          type: "FOOD",
+          content: "김치찌개",
+          calories: 420,
+          recorded_date: "2026-12-12",
+          image_key,
+        }),
+        env,
+      } as any);
+
+      expect(response.status).toBe(400);
+    }
   });
 });
