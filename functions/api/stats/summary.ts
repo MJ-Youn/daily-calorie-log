@@ -55,8 +55,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
         const { results } = await env.DB.prepare(query).bind(userId, startStr, endStr).all();
 
         return new Response(JSON.stringify({ 
-            stats: results,
-            _debug: { userId, startStr, endStr, kstNow: kstDateStr }
+            stats: results
         }), {
             headers: { 'Content-Type': 'application/json' },
         });

@@ -36,8 +36,7 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
             .all();
 
         return new Response(JSON.stringify({ 
-            logs: results,
-            _debug: { userId, date } 
+            logs: results
         }), {
             headers: { 'Content-Type': 'application/json' },
         });

@@ -42,6 +42,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
  * @since 2026-01-28
  * @returns {ThemeContextType} 테마 관련 상태 및 함수
  */
+// eslint-disable-next-line react-refresh/only-export-components -- Hook is intentionally co-located with its Provider
 export const useTheme = () => {
     const context = useContext(ThemeContext);
     if (context === undefined) {

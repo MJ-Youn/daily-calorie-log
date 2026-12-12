@@ -38,10 +38,6 @@ describe("Admin Summary API Pagination", () => {
     const data = await response.json();
 
     expect(data.limit).toBe(25);
-
-    // Verify DB call for logs uses the correct limit and offset
-    const db = env.DB;
-    // expect(db.prepare).toHaveBeenCalledWith(expect.stringContaining("LIMIT ? OFFSET ?"));
   });
 
   test("should cap very large limit values to MAX_LIMIT", async () => {

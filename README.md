@@ -32,7 +32,7 @@ AI(Google Gemini)를 활용하여 자연어 입력만으로 음식 섭취량과 
 - **Hosting**: Cloudflare Pages
 - **Functions**: Cloudflare Functions (Serverless)
 - **Database**: Cloudflare D1 (SQLite-based distributed database)
-- **AI**: Google Gemini 1.5 Flash API
+- **AI**: Google Gemini Flash (`gemini-flash-latest`) API
 
 ---
 
