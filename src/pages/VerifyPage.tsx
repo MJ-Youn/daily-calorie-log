@@ -30,7 +30,11 @@ export const VerifyPage: React.FC = () => {
             if (res.ok) {
                 setStatus('success');
                 // 원래 가려던 페이지로 이동하거나 대시보드로 이동
-                const next = searchParams.get('next') || '/dashboard';
+                // (오픈 리다이렉트 방어: 내부 경로('/...')만 허용하고 '//'로 시작하는 외부 URL은 차단)
+                const rawNext = searchParams.get('next');
+                const next = typeof rawNext === 'string' && rawNext.startsWith('/') && !rawNext.startsWith('//')
+                    ? rawNext
+                    : '/dashboard';
                 navigate(next, { replace: true });
             } else {
                 const data = await res.json();

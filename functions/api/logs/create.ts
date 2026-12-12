@@ -1,6 +1,75 @@
-import { getSession } from '../auth/me';
+import { getSession, Env } from '../auth/me';
 
-export const onRequestPost = async (context: any) => {
+type LogType = 'FOOD' | 'EXERCISE';
+
+interface CreateLogRequest {
+    type: LogType;
+    content: string;
+    calories: number;
+    protein: number;
+    recorded_date: string;
+}
+
+/**
+ * 단건 로그 생성 입력값을 검증합니다.
+ *
+ * @param body Parsed request body
+ * @returns 검증된 데이터 또는 에러 메시지
+ */
+const validateCreateInput = (body: unknown): { error: string } | { data: CreateLogRequest } => {
+    if (!body || typeof body !== 'object') {
+        return { error: 'Invalid body: must be an object' };
+    }
+
+    const { type, content, calories, protein, recorded_date } = body as Record<string, unknown>;
+
+    // 1. type
+    if (type !== 'FOOD' && type !== 'EXERCISE') {
+        return { error: 'Invalid type: must be FOOD or EXERCISE' };
+    }
+
+    // 2. content
+    if (typeof content !== 'string' || content.trim() === '') {
+        return { error: 'Invalid content: must be a non-empty string' };
+    }
+
+    // 3. calories
+    if (typeof calories !== 'number' || !Number.isFinite(calories)) {
+        return { error: 'Invalid calories: must be a finite number' };
+    }
+
+    // 4. protein (optional, defaults to 0)
+    if (protein !== undefined && protein !== null) {
+        if (typeof protein !== 'number' || !Number.isFinite(protein) || protein < 0) {
+            return { error: 'Invalid protein: must be a non-negative finite number' };
+        }
+    }
+
+    // 5. recorded_date
+    if (typeof recorded_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(recorded_date)) {
+        return { error: 'Invalid recorded_date format (YYYY-MM-DD required)' };
+    }
+
+    return {
+        data: {
+            type,
+            content: content.trim(),
+            calories,
+            protein: typeof protein === 'number' ? protein : 0,
+            recorded_date,
+        },
+    };
+};
+
+/**
+ * 활동 로그를 한 건 생성하는 API 엔드포인트입니다.
+ *
+ * @author 윤명준 (MJ Yune)
+ * @since 2026-01-28
+ * @param {any} context Cloudflare Worker context
+ * @returns {Promise<Response>} 생성 결과 JSON
+ */
+export const onRequestPost = async (context: { request: Request; env: Env }): Promise<Response> => {
     const { request, env } = context;
 
     // 1. Verify User
@@ -10,16 +79,36 @@ export const onRequestPost = async (context: any) => {
     const userId = user.sub;
 
     // 2. Parse Body
-    const { type, content, calories, protein, recorded_date } = await request.json();
+    let body: unknown;
+    try {
+        body = await request.json();
+    } catch {
+        return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }
+
+    // 3. Validation
+    const validationResult = validateCreateInput(body);
+    if ('error' in validationResult) {
+        return new Response(JSON.stringify({ error: validationResult.error }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }
+
+    const { type, content, calories, protein, recorded_date } = validationResult.data;
 
     try {
-        // 3. Insert into D1
+        // 4. Insert into D1
         const result = await env.DB.prepare('INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date) VALUES (?, ?, ?, ?, ?, ?)').bind(userId, type, content, calories, protein, recorded_date).run();
 
         return new Response(JSON.stringify({ success: true, id: result.meta.last_row_id }), {
             headers: { 'Content-Type': 'application/json' },
         });
     } catch (error) {
-        return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        return new Response(JSON.stringify({ error: errorMessage }), { status: 500 });
     }
 };

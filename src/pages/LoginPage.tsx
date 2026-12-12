@@ -37,7 +37,7 @@ export const LoginPage: React.FC = () => {
                         </div>
                         <h3 className="font-bold text-gray-900 dark:text-gray-100">AI 자동 분석</h3>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
-                            사진이나 텍스트로 <br />
+                            텍스트(문장)로 <br />
                             간편 입력
                         </p>
                     </Card>

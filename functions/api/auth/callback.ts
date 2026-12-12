@@ -1,6 +1,31 @@
 import { SignJWT } from 'jose';
 
 /**
+ * Cookie 헤더를 파싱합니다. 값에 포함된 '='가 잘리지 않도록
+ * 첫 번째 '=' 위치를 기준으로 key/value를 분리합니다.
+ *
+ * @param cookieHeader Cookie 요청 헤더 값
+ * @returns 쿠키 이름/값 맵
+ */
+const parseCookies = (cookieHeader: string): Record<string, string> => {
+  const cookies: Record<string, string> = {};
+
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+
+    const separatorIndex = trimmed.indexOf('=');
+    if (separatorIndex <= 0) continue;
+
+    const key = trimmed.slice(0, separatorIndex).trim();
+    const value = trimmed.slice(separatorIndex + 1).trim();
+    if (key) cookies[key] = value;
+  }
+
+  return cookies;
+};
+
+/**
  * Google OAuth 콜백을 처리하는 API 엔드포인트입니다.
  * 인증 코드를 토큰으로 교환하고 사용자 정보를 조회하여 세션을 생성합니다.
  * 
@@ -14,8 +39,29 @@ export const onRequestGet = async (context: any) => {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
 
+  const isProd = url.hostname !== 'localhost';
+  const clearStateCookie = `oauth_state=; HttpOnly; Path=/api/auth; Max-Age=0; SameSite=Lax${isProd ? '; Secure' : ''}`;
+
+  // CSRF 방어: URL의 state와 로그인 시작 시 저장한 oauth_state 쿠키가 모두 존재하고 일치해야 합니다.
+  const state = url.searchParams.get("state");
+  const cookies = parseCookies(request.headers.get("Cookie") || "");
+  const storedState = cookies["oauth_state"];
+
+  if (!state || !storedState || state !== storedState) {
+    return new Response("Invalid OAuth state", {
+      status: 403,
+      headers: {
+        "Set-Cookie": clearStateCookie,
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+    });
+  }
+
   if (!code) {
-    return new Response("Missing code", { status: 400 });
+    return new Response("Missing code", {
+      status: 400,
+      headers: { "Set-Cookie": clearStateCookie },
+    });
   }
 
   const client_id = env.GOOGLE_CLIENT_ID;
@@ -39,7 +85,10 @@ export const onRequestGet = async (context: any) => {
     const tokenData = await tokenResponse.json();
 
     if (tokenData.error) {
-      return new Response(JSON.stringify(tokenData), { status: 400 });
+      return new Response(JSON.stringify(tokenData), {
+        status: 400,
+        headers: { "Set-Cookie": clearStateCookie },
+      });
     }
 
     // 2. Get User Info
@@ -83,18 +132,23 @@ export const onRequestGet = async (context: any) => {
 
     // 5. Set Cookie and Redirect
     // Secure cookie attributes should be set strict for production
-    const isProd = url.hostname !== 'localhost';
     const cookieString = `auth_token=${jwt}; HttpOnly; Path=/; Max-Age=${7 * 24 * 60 * 60}; SameSite=Lax${isProd ? '; Secure' : ''}`;
+
+    const headers = new Headers();
+    headers.append("Location", "/dashboard"); // 로그인 후 대시보드로 이동
+    headers.append("Set-Cookie", cookieString);
+    // 사용한 state 쿠키는 즉시 만료시킵니다.
+    headers.append("Set-Cookie", clearStateCookie);
 
     return new Response(null, {
       status: 302,
-      headers: {
-        "Set-Cookie": cookieString,
-        "Location": "/dashboard", // 로그인 후 대시보드로 이동
-      },
+      headers,
     });
 
   } catch (error: any) {
-    return new Response(`Error: ${error.message}`, { status: 500 });
+    return new Response(`Error: ${error.message}`, {
+      status: 500,
+      headers: { "Set-Cookie": clearStateCookie },
+    });
   }
 };
