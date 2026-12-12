@@ -8,6 +8,7 @@ interface CreateLogRequest {
     calories: number;
     protein: number;
     recorded_date: string;
+    category: string | null;
 }
 
 /**
@@ -21,7 +22,7 @@ const validateCreateInput = (body: unknown): { error: string } | { data: CreateL
         return { error: 'Invalid body: must be an object' };
     }
 
-    const { type, content, calories, protein, recorded_date } = body as Record<string, unknown>;
+    const { type, content, calories, protein, recorded_date, category } = body as Record<string, unknown>;
 
     // 1. type
     if (type !== 'FOOD' && type !== 'EXERCISE') {
@@ -50,6 +51,11 @@ const validateCreateInput = (body: unknown): { error: string } | { data: CreateL
         return { error: 'Invalid recorded_date format (YYYY-MM-DD required)' };
     }
 
+    // 6. category (optional, string or null / omitted for backward compatibility)
+    if (category !== undefined && category !== null && typeof category !== 'string') {
+        return { error: 'Invalid category: must be a string or null' };
+    }
+
     return {
         data: {
             type,
@@ -57,6 +63,7 @@ const validateCreateInput = (body: unknown): { error: string } | { data: CreateL
             calories,
             protein: typeof protein === 'number' ? protein : 0,
             recorded_date,
+            category: typeof category === 'string' && category.trim() !== '' ? category.trim() : null,
         },
     };
 };
@@ -98,11 +105,11 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
         });
     }
 
-    const { type, content, calories, protein, recorded_date } = validationResult.data;
+    const { type, content, calories, protein, recorded_date, category } = validationResult.data;
 
     try {
         // 4. Insert into D1
-        const result = await env.DB.prepare('INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date) VALUES (?, ?, ?, ?, ?, ?)').bind(userId, type, content, calories, protein, recorded_date).run();
+        const result = await env.DB.prepare('INSERT INTO activity_logs (user_id, type, content, calories, protein, recorded_date, category) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(userId, type, content, calories, protein, recorded_date, category).run();
 
         return new Response(JSON.stringify({ success: true, id: result.meta.last_row_id }), {
             headers: { 'Content-Type': 'application/json' },
