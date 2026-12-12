@@ -163,7 +163,7 @@ export const StatsChart = React.memo(({ data, isDarkMode = false }: StatsProps) 
                                 color: isDarkMode ? '#f3f4f6' : '#111827',
                                 fontSize: '12px',
                             }}
-                            formatter={(value: any, name: any) => {
+                            formatter={(value, name) => {
                                 if (value === undefined) return [];
                                 let label = String(name);
                                 if (label === 'Intake') label = '섭취';
@@ -171,7 +171,7 @@ export const StatsChart = React.memo(({ data, isDarkMode = false }: StatsProps) 
                                 if (label === 'Net Calories') label = '순칼로리';
                                 return [`${value} kcal`, label];
                             }}
-                            labelFormatter={(label: any) => {
+                            labelFormatter={(label) => {
                                 if (typeof label !== 'string') return '';
                                 const [y, m, d] = label.split('-');
                                 return `${y}년 ${m}월 ${d}일`;

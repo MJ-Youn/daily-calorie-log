@@ -72,6 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  * @since 2026-01-28
  * @returns {AuthContextType} 인증 관련 상태 및 함수
  */
+// eslint-disable-next-line react-refresh/only-export-components -- Hook is intentionally co-located with its Provider
 export const useAuth = () => {
     const context = useContext(AuthContext);
     if (context === undefined) {

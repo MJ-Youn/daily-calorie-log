@@ -71,7 +71,7 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
             headers,
         });
 
-    } catch (err) {
+    } catch {
         return new Response(JSON.stringify({ error: 'Internal Server Error' }), { status: 500 });
     }
 };

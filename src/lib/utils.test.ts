@@ -8,7 +8,9 @@ describe("cn", () => {
     });
 
     test("should handle conditional class names", () => {
-        expect(cn("class1", true && "class2", false && "class3")).toBe("class1 class2");
+        const isActive = true;
+        const isDisabled = false;
+        expect(cn("class1", isActive && "class2", isDisabled && "class3")).toBe("class1 class2");
         expect(cn("class1", { "class2": true, "class3": false })).toBe("class1 class2");
     });
 
