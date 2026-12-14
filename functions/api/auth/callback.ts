@@ -1,29 +1,5 @@
 import { SignJWT } from 'jose';
-
-/**
- * Cookie 헤더를 파싱합니다. 값에 포함된 '='가 잘리지 않도록
- * 첫 번째 '=' 위치를 기준으로 key/value를 분리합니다.
- *
- * @param cookieHeader Cookie 요청 헤더 값
- * @returns 쿠키 이름/값 맵
- */
-const parseCookies = (cookieHeader: string): Record<string, string> => {
-  const cookies: Record<string, string> = {};
-
-  for (const part of cookieHeader.split(';')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0) continue;
-
-    const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
-    if (key) cookies[key] = value;
-  }
-
-  return cookies;
-};
+import { parseCookies } from '../../lib/cookies';
 
 /**
  * Google OAuth 콜백을 처리하는 API 엔드포인트입니다.
@@ -107,8 +83,12 @@ export const onRequestGet = async (context: any) => {
 
     if (!existingUser) {
         // Create new user
-        // Grant admin role if matches specific username (simple hardcoded check for MVP)
-        if (email === 'younmyungjun@gmail.com') {
+        // Grant admin role if email is listed in ADMIN_EMAILS (fallback to default owner email)
+        const adminEmails = String(env.ADMIN_EMAILS || 'younmyungjun@gmail.com')
+            .split(',')
+            .map((e) => e.trim().toLowerCase())
+            .filter(Boolean);
+        if (email && adminEmails.includes(String(email).toLowerCase())) {
              role = 'ADMIN';
         }
         
@@ -145,8 +125,9 @@ export const onRequestGet = async (context: any) => {
       headers,
     });
 
-  } catch (error: any) {
-    return new Response(`Error: ${error.message}`, {
+  } catch (error: unknown) {
+    console.error('[auth/callback] OAuth callback failed:', error);
+    return new Response("Authentication failed", {
       status: 500,
       headers: { "Set-Cookie": clearStateCookie },
     });

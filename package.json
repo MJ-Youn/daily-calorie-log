@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "start": "wrangler pages dev --port 8788 -- npm run dev",
-    "deploy": "sed -i '' 's/^# pages_build_output_dir/pages_build_output_dir/' wrangler.toml && npm run build && npx wrangler pages deploy; sed -i '' 's/^pages_build_output_dir/# pages_build_output_dir/' wrangler.toml",
+    "test": "bun test",
+    "deploy": "node -e \"const fs=require('fs');fs.writeFileSync('wrangler.toml',fs.readFileSync('wrangler.toml','utf8').replace(/^# pages_build_output_dir/m,'pages_build_output_dir'))\" && npm run build && npx wrangler pages deploy; node -e \"const fs=require('fs');fs.writeFileSync('wrangler.toml',fs.readFileSync('wrangler.toml','utf8').replace(/^pages_build_output_dir/m,'# pages_build_output_dir'))\"",
     "db:pull": "rm -rf .wrangler/state/v3/d1 && wrangler d1 export daily-calorie-db --remote --output ./prod-snapshot.sql && wrangler d1 execute daily-calorie-db --local --file ./prod-snapshot.sql"
   },
   "dependencies": {

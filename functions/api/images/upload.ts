@@ -166,7 +166,10 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
             headers: { 'Content-Type': 'application/json' },
         });
     } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return new Response(JSON.stringify({ error: errorMessage }), { status: 500 });
+        console.error('[images/upload] Unexpected error:', error);
+        return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+        });
     }
 };

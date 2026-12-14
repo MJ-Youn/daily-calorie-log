@@ -42,8 +42,8 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
             headers: { 'Content-Type': 'application/json' },
         });
     } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return new Response(JSON.stringify({ error: errorMessage }), {
+        console.error('[logs/frequent] Unexpected error:', error);
+        return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
             status: 500,
             headers: { 'Content-Type': 'application/json' },
         });
