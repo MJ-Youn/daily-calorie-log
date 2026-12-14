@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, LogOut, Trash2 } from 'lucide-react';
+import { CheckCircle, Trash2, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui';
 import { CATEGORY_OPTIONS, type AnalyzedItem } from './types';
@@ -29,8 +29,10 @@ export const AnalyzedResultModal: React.FC<AnalyzedResultModalProps> = ({
                     <button
                         onClick={onClose}
                         className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                        title="닫기"
+                        aria-label="닫기"
                     >
-                        <LogOut className="w-5 h-5 rotate-180" />
+                        <X className="w-5 h-5" />
                     </button>
                 </div>
 
