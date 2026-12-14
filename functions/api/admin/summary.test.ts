@@ -21,9 +21,9 @@ describe("Admin Summary API Pagination", () => {
 
     env = {
       DB: {
-        prepare: mock(() => ({
+        prepare: mock((sql: string) => ({
           bind: mock(() => ({
-            first: mock(() => Promise.resolve({ count: 100 })),
+            first: mock(() => Promise.resolve(sql.includes('FROM users') ? { role: 'ADMIN' } : { count: 100 })),
             all: mock(() => Promise.resolve({ results: [] })),
           })),
           first: mock(() => Promise.resolve({ count: 100 })),
@@ -65,5 +65,19 @@ describe("Admin Summary API Pagination", () => {
 
     expect(data.page).toBe(1);
     expect(data.limit).toBe(10);
+  });
+
+  test("should return 403 if user role was revoked in DB", async () => {
+    env.DB.prepare = mock((sql: string) => ({
+      bind: mock(() => ({
+        first: mock(() => Promise.resolve(sql.includes('FROM users') ? { role: 'USER' } : { count: 100 })),
+        all: mock(() => Promise.resolve({ results: [] })),
+      })),
+      first: mock(() => Promise.resolve({ count: 100 })),
+    }));
+
+    const request = new Request("http://localhost/api/admin/summary");
+    const response = await onRequestGet({ request, env });
+    expect(response.status).toBe(403);
   });
 });

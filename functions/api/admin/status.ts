@@ -21,6 +21,19 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
         return new Response('Forbidden: Admin access required', { status: 403 });
     }
 
+    try {
+        const dbUser = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(user.sub).first();
+        if (!dbUser || (dbUser as { role?: string }).role !== 'ADMIN') {
+            return new Response('Forbidden: Admin access required', { status: 403 });
+        }
+    } catch (error) {
+        console.error('[admin/status] Role check failed:', error);
+        return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }
+
     const status = {
         google: { status: 'UNKNOWN', message: '' },
         gemini: { status: 'UNKNOWN', message: '' },

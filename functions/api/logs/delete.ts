@@ -60,7 +60,10 @@ export const onRequestPost = async (context: { request: Request; env: Env }): Pr
 
         return new Response(JSON.stringify({ success: true }));
     } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return new Response(JSON.stringify({ error: errorMessage }), { status: 500 });
+        console.error('[logs/delete] Unexpected error:', error);
+        return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+        });
     }
 };

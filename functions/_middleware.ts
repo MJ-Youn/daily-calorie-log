@@ -29,6 +29,27 @@ const parseCookies = (cookieHeader: string): Record<string, string> => {
     return cookies;
 };
 
+const SECURITY_HEADERS: Record<string, string> = {
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+const withSecurityHeaders = (response: Response): Response => {
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+        if (!headers.has(key)) {
+            headers.set(key, value);
+        }
+    }
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+    });
+};
+
 /**
  * 모든 요청을 가로채서 사람 인증 여부를 확인하는 미들웨어입니다.
  * 
@@ -55,7 +76,7 @@ export const onRequest = async (context: { request: Request; next: () => Promise
         url.pathname.startsWith('/@') || // Vite internals
         url.pathname.includes('.') // Files with extensions (css, js, png, etc.)
     ) {
-        return next();
+        return withSecurityHeaders(await next());
     }
 
     // 쿠키 확인
@@ -79,15 +100,17 @@ export const onRequest = async (context: { request: Request; next: () => Promise
     if (!isVerified) {
         // API 요청인 경우 JSON 에러 반환 (리다이렉트 방지)
         if (url.pathname.startsWith('/api/')) {
-            return new Response(
-                JSON.stringify({
-                    error: 'Human verification required',
-                    verificationUrl: '/verify',
-                }),
-                {
-                    status: 403,
-                    headers: { 'Content-Type': 'application/json' },
-                }
+            return withSecurityHeaders(
+                new Response(
+                    JSON.stringify({
+                        error: 'Human verification required',
+                        verificationUrl: '/verify',
+                    }),
+                    {
+                        status: 403,
+                        headers: { 'Content-Type': 'application/json' },
+                    }
+                )
             );
         }
 
@@ -102,5 +125,5 @@ export const onRequest = async (context: { request: Request; next: () => Promise
     }
 
     // 인증됨 -> 통과
-    return next();
+    return withSecurityHeaders(await next());
 };

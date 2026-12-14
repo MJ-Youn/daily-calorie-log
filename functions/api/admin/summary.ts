@@ -22,6 +22,12 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
     }
 
     try {
+        // DB에서 실시간 관리자 권한 재확인 (토큰 만료 전 권한 회수 대응)
+        const dbUser = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(user.sub).first();
+        if (!dbUser || (dbUser as { role?: string }).role !== 'ADMIN') {
+            return new Response('Forbidden: Admin access required', { status: 403 });
+        }
+
         // Parse Query Params
         const url = new URL(request.url);
 
@@ -102,7 +108,10 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
             },
         );
     } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return new Response(JSON.stringify({ error: errorMessage }), { status: 500 });
+        console.error('[admin/summary] Unexpected error:', error);
+        return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+        });
     }
 };

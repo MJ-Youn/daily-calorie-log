@@ -82,7 +82,10 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
 
         return new Response(object.body, { headers });
     } catch (error: unknown) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        return new Response(JSON.stringify({ error: errorMessage }), { status: 500 });
+        console.error('[images/view] Unexpected error:', error);
+        return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+        });
     }
 };
