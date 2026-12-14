@@ -119,7 +119,12 @@ npx wrangler pages secret put GEMINI_API_KEY --project-name daily-calorie-log
 ---
 
 ### 📅 마스터 릴리즈 노트
-- **v1.4.1 (2026-02-01)**: 인증 및 API 안정성 강화 (Current)
+- **v1.5.0 (2026-12-14)**: 클립보드 사진 붙여넣기·보안 강화·코드 품질 개선 (Current)
+  - **Feature**: 간편 입력창에서 클립보드 이미지 붙여넣기(`Ctrl+V`) 지원.
+  - **Fix**: 분석 결과 다이얼로그 닫기 버튼 아이콘을 `X` 아이콘으로 수정.
+  - **Security**: 전역 HTTP 보안 헤더(`_headers`, `_middleware.ts`) 적용, 500 에러 메시지 일반화, 로그아웃 `Secure` 쿠키 및 관리자 DB 실시간 권한 재검증.
+  - **Refactor**: `DashboardPage` 컴포넌트 분리, 공통 쿠키 파서(`parseCookies`) 통합 및 통계 `range` 파라미터 검증 보완.
+- **v1.4.1 (2026-02-01)**: 인증 및 API 안정성 강화
   - **Refactor**: 모든 API 호출(`Fetch`)에 대한 중앙 집중식 인증 핸들러(`protectedFetch`) 구현.
   - **UX**: 인증 필요한 요청 발생 시, 사용자 확인 절차 없이 즉시 검증 페이지로 리다이렉트(`Auto-Redirect`).
   - **Cleanup**: 로직 최적화 및 미사용 코드(Dead Code) 제거로 소스 코드 경량화.
