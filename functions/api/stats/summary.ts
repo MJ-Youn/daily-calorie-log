@@ -33,7 +33,9 @@ export const onRequestGet = async (context: { request: Request; env: Env }): Pro
         if (range === 'ALL') {
              startDate.setFullYear(2000, 0, 1); 
         } else {
-             startDate.setDate(endDate.getDate() - parseInt(range));
+             const parsedDays = Number.parseInt(range, 10);
+             const days = Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 7;
+             startDate.setDate(endDate.getDate() - days);
         }
 
         const startStr = dtf.format(startDate);
