@@ -125,8 +125,9 @@ export const onRequestGet = async (context: any) => {
       headers,
     });
 
-  } catch (error: any) {
-    return new Response(`Error: ${error.message}`, {
+  } catch (error: unknown) {
+    console.error('[auth/callback] OAuth callback failed:', error);
+    return new Response("Authentication failed", {
       status: 500,
       headers: { "Set-Cookie": clearStateCookie },
     });

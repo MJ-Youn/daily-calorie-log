@@ -6,6 +6,52 @@ interface Env {
 }
 
 /**
+ * Cookie 헤더를 파싱합니다. 값에 포함된 '='가 잘리지 않도록
+ * 첫 번째 '=' 위치를 기준으로 key/value를 분리합니다.
+ *
+ * @param cookieHeader Cookie 요청 헤더 값
+ * @returns 쿠키 이름/값 맵
+ */
+const parseCookies = (cookieHeader: string): Record<string, string> => {
+    const cookies: Record<string, string> = {};
+
+    for (const part of cookieHeader.split(';')) {
+        const trimmed = part.trim();
+        if (!trimmed) continue;
+
+        const separatorIndex = trimmed.indexOf('=');
+        if (separatorIndex <= 0) continue;
+
+        const key = trimmed.slice(0, separatorIndex).trim();
+        const value = trimmed.slice(separatorIndex + 1).trim();
+        if (key) cookies[key] = value;
+    }
+
+    return cookies;
+};
+
+const SECURITY_HEADERS: Record<string, string> = {
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+const withSecurityHeaders = (response: Response): Response => {
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+        if (!headers.has(key)) {
+            headers.set(key, value);
+        }
+    }
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+    });
+};
+
+/**
  * 모든 요청을 가로채서 사람 인증 여부를 확인하는 미들웨어입니다.
  * 
  * @author 윤명준 (MJ Yune)
@@ -31,7 +77,7 @@ export const onRequest = async (context: { request: Request; next: () => Promise
         url.pathname.startsWith('/@') || // Vite internals
         url.pathname.includes('.') // Files with extensions (css, js, png, etc.)
     ) {
-        return next();
+        return withSecurityHeaders(await next());
     }
 
     // 쿠키 확인
@@ -55,15 +101,17 @@ export const onRequest = async (context: { request: Request; next: () => Promise
     if (!isVerified) {
         // API 요청인 경우 JSON 에러 반환 (리다이렉트 방지)
         if (url.pathname.startsWith('/api/')) {
-            return new Response(
-                JSON.stringify({
-                    error: 'Human verification required',
-                    verificationUrl: '/verify',
-                }),
-                {
-                    status: 403,
-                    headers: { 'Content-Type': 'application/json' },
-                }
+            return withSecurityHeaders(
+                new Response(
+                    JSON.stringify({
+                        error: 'Human verification required',
+                        verificationUrl: '/verify',
+                    }),
+                    {
+                        status: 403,
+                        headers: { 'Content-Type': 'application/json' },
+                    }
+                )
             );
         }
 
@@ -78,5 +126,5 @@ export const onRequest = async (context: { request: Request; next: () => Promise
     }
 
     // 인증됨 -> 통과
-    return next();
+    return withSecurityHeaders(await next());
 };
