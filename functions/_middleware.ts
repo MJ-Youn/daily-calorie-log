@@ -1,4 +1,5 @@
 import { jwtVerify } from 'jose';
+import { parseCookies } from './lib/cookies';
 
 interface Env {
     JWT_SECRET: string;
