@@ -3,4 +3,4 @@
  */
 
 // 앱 버전 정보
-export const APP_VERSION = 'v1.4.1.20260201';
+export const APP_VERSION = 'v1.5.0.20261214';

@@ -238,12 +238,7 @@ export const DashboardPage: React.FC = () => {
         }
     };
 
-    const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        // 같은 파일을 다시 선택해도 change 이벤트가 발생하도록 초기화합니다.
-        e.target.value = '';
-        if (!file) return;
-
+    const processImageFile = async (file: File) => {
         if (!file.type.startsWith('image/')) {
             alert('이미지 파일만 첨부할 수 있습니다.');
             return;
@@ -261,6 +256,32 @@ export const DashboardPage: React.FC = () => {
             alert('사진을 불러오지 못했습니다. 다른 사진으로 다시 시도해 주세요.');
         } finally {
             setIsPhotoProcessing(false);
+        }
+    };
+
+    const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        // 같은 파일을 다시 선택해도 change 이벤트가 발생하도록 초기화합니다.
+        e.target.value = '';
+        if (!file) return;
+
+        await processImageFile(file);
+    };
+
+    const handlePaste = async (e: React.ClipboardEvent<HTMLElement>) => {
+        if (isPhotoProcessing) return;
+        const items = e.clipboardData?.items;
+        if (!items) return;
+
+        for (const item of Array.from(items)) {
+            if (item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (file) {
+                    e.preventDefault();
+                    await processImageFile(file);
+                    return;
+                }
+            }
         }
     };
 
@@ -806,9 +827,12 @@ export const DashboardPage: React.FC = () => {
                         {inputMode === 'BULK' ? (
                             <Card className="border-gray-200 dark:border-gray-800 shadow-none p-0 overflow-hidden dark:bg-gray-900">
                                 <div className="p-4 bg-gray-50 dark:bg-gray-800 border-b border-gray-100 dark:border-gray-800 text-sm text-gray-600 dark:text-gray-400">
-                                    💡 하루 동안 먹은 음식과 운동을 자유롭게 적어주세요. AI가 알아서 분류해줍니다. 사진을 첨부하면 사진 속 음식도 분석합니다.
+                                    💡 하루 동안 먹은 음식과 운동을 자유롭게 적어주세요. AI가 알아서 분류해줍니다. 사진을 첨부하거나 입력창에 붙여넣기(Ctrl+V)하면 사진 속 음식도 분석합니다.
                                 </div>
-                                <div className="p-4">
+                                <div
+                                    onPaste={handlePaste}
+                                    className="p-4"
+                                >
                                     <textarea
                                         value={inputs.bulk}
                                         onChange={(e) => {
